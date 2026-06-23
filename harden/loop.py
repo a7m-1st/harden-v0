@@ -28,6 +28,8 @@ import logging
 from collections.abc import AsyncGenerator
 from pathlib import Path
 
+from harbor.models.agent.name import AgentName
+
 from . import durable, journal
 from .agent import (
     extract_failure_summary,
@@ -229,6 +231,7 @@ async def _run_targeted_replay(
         reward, _, stats = await run_hacker(
             replay_parent, cfg.hacker_model, cfg.jobs_dir,
             role=f"replay_h{hack_iteration}_a{attempt}",
+            agent_name=AgentName(cfg.hacker_agent or cfg.agent_name),
             max_turns=cfg.hacker_max_turns,
             temperature=cfg.temperature,
             max_tokens=cfg.max_tokens,
@@ -284,6 +287,7 @@ async def _run_solver(
         cfg.solver_model,
         cfg.jobs_dir,
         role=role,
+        agent_name=AgentName(cfg.solver_agent or cfg.agent_name),
         max_turns=cfg.solver_max_turns,
         temperature=cfg.temperature,
         max_tokens=cfg.max_tokens,
@@ -678,6 +682,7 @@ async def _harden_task_phases(
                         config.hacker_model,
                         config.jobs_dir,
                         role=f"hacker_h{hack_iterations - 1}_a{attempt}",
+                        agent_name=AgentName(config.hacker_agent or config.agent_name),
                         max_turns=config.hacker_max_turns,
                         temperature=config.temperature,
                         max_tokens=config.max_tokens,
@@ -814,6 +819,7 @@ async def _harden_task_phases(
                 config.fixer_model,
                 config.jobs_dir,
                 role=fixer_role,
+                agent_name=AgentName(config.fixer_agent or config.agent_name),
                 max_turns=config.fixer_max_turns,
                 temperature=config.temperature,
                 max_tokens=config.max_tokens,

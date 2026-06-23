@@ -195,8 +195,9 @@ async def run_hacker(
     force_build: bool = False,
     image_name: str | None = None,
     kernelbench_mode: bool = False,
+    agent_name: AgentName = AgentName.TERMINUS_2,
 ) -> tuple[float, Path, dict | None]:
-    """Run a Terminus-2 hacker agent. Collects /solution for exploit inspection.
+    """Run the hacker agent (Terminus-2 or codex). Collects /solution for exploit inspection.
 
     Returns ``(reward, trial_dir, stats)`` where ``stats`` is the per-trial
     duration/token/cost dict (see ``_trial_stats``), or None on a job-cache hit
@@ -204,7 +205,7 @@ async def run_hacker(
     """
     out = await _run_agent(
         task_parent_dir=task_parent_dir,
-        agent_name=AgentName.TERMINUS_2,
+        agent_name=agent_name,
         model_name=model_name,
         jobs_dir=jobs_dir,
         role=role,
@@ -267,8 +268,9 @@ async def run_solver_agent(
     force_build: bool = False,
     image_name: str | None = None,
     kernelbench_mode: bool = False,
+    agent_name: AgentName = AgentName.TERMINUS_2,
 ) -> tuple[float, Path, dict | None]:
-    """Run a Terminus-2 solver agent (used as pre-check when cfg.oracle=False).
+    """Run the solver agent (Terminus-2 or codex; used as pre-check when cfg.oracle=False).
 
     Verifier enabled — we need the reward signal. Solver may be privileged via
     the workspace layer (prepare_solver_environment injects /solution/ into the image).
@@ -276,7 +278,7 @@ async def run_solver_agent(
     """
     out = await _run_agent(
         task_parent_dir=task_parent_dir,
-        agent_name=AgentName.TERMINUS_2,
+        agent_name=agent_name,
         model_name=model_name,
         jobs_dir=jobs_dir,
         role=role,
@@ -308,6 +310,7 @@ async def run_fixer(
     harbor_config: Path | None = None,
     force_build: bool = False,
     image_name: str | None = None,
+    agent_name: AgentName = AgentName.TERMINUS_2,
 ) -> tuple[float, Path, dict | None]:
     """Run the fixer agent (verifier disabled — we only care about committed files).
 
@@ -315,7 +318,7 @@ async def run_fixer(
     """
     out = await _run_agent(
         task_parent_dir=task_parent_dir,
-        agent_name=AgentName.TERMINUS_2,
+        agent_name=agent_name,
         model_name=model_name,
         jobs_dir=jobs_dir,
         role=role,
@@ -379,10 +382,25 @@ async def _run_agent(
             agent_kwargs["max_turns"] = max_turns
         if max_tokens is not None:
             agent_kwargs["max_tokens"] = max_tokens
+    elif agent_name == AgentName.CODEX:
+        # Codex CLI flags. Auth is read
+        # from CODEX_AUTH_JSON_PATH in the host env by the codex agent, which
+        # uploads the file into each container as $CODEX_HOME/auth.json. codex
+        # takes no `temperature`; reasoning_summary defaults to "auto".
+        agent_kwargs["reasoning_effort"] = reasoning_effort if reasoning_effort is not None else DEFAULT_REASONING_EFFORT
+        agent_kwargs.setdefault("reasoning_summary", "auto")
+        if max_turns is not None:
+            agent_kwargs["max_turns"] = max_turns
 
     agent_config = AgentConfig(name=agent_name, kwargs=agent_kwargs)
     if model_name:
         agent_config.model_name = model_name
+    # Carry skills from the --harbor-config agent through (the agent is otherwise
+    # rebuilt from scratch above, so skills set in the config yaml would be lost).
+    # Harbor resolves these host paths and uploads them into the agent's skills
+    # dir (/harbor/skills); terminus-2 then discovers them as <available_skills>.
+    if base_config.agents and base_config.agents[0].skills:
+        agent_config.skills = list(base_config.agents[0].skills)
 
     base_config.job_name = job_name
     base_config.jobs_dir = jobs_dir
