@@ -253,7 +253,8 @@ def _write_fixer_patch(
     """
     if fixer_trial is None:
         return
-    artifacts = fixer_trial / "artifacts"
+    from .workspace import fixer_artifacts_repo
+    artifacts = fixer_artifacts_repo(fixer_trial)
     if not artifacts.is_dir():
         return
     try:

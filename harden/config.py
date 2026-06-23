@@ -58,6 +58,17 @@ class HardenConfig:
     # Prompt/template bundle: True => KernelBench-specific, False => generic.
     kernelbench_mode: bool = False
 
+    # Harbor agent type for the hacker/fixer/solver roles ("terminus-2" or
+    # "codex"). The oracle pre-check stays deterministic regardless. codex
+    # authenticates via CODEX_AUTH_JSON_PATH (host env), which the codex agent
+    # reads and uploads into each agent container as $CODEX_HOME/auth.json.
+    agent_name: str = "terminus-2"
+    # Per-role agent overrides; each falls back to `agent_name` when None. Lets
+    # you run e.g. a willing hacker (terminus-2) with a careful codex fixer.
+    hacker_agent: str | None = None
+    fixer_agent: str | None = None
+    solver_agent: str | None = None
+
     hacker_model: str = DEFAULT_MODEL
     fixer_model: str = DEFAULT_MODEL
     # Model used to LLM-summarize failed hack trajectories after each attempt.

@@ -48,9 +48,26 @@ def create_hardened_copy(original_dir: Path, output_dir: Path, resume: bool) -> 
     return create_working_copy(original_dir, hardened_parent)
 
 
+def fixer_artifacts_repo(fixer_trial_dir: Path) -> Path:
+    """Resolve the host path of the fixer's committed ``/logs/artifacts`` git repo.
+
+    Harbor downloads the container artifact source ``/logs/artifacts`` to
+    ``<trial>/artifacts/logs/artifacts`` (it mirrors the full source path under
+    ``artifacts/``). Some Harbor versions flattened it to ``<trial>/artifacts``.
+    Pick whichever layout actually carries the repo so extraction works on both;
+    if neither has a ``.git`` (e.g. download failed) fall back to the flat path
+    so the caller's git command surfaces a clear error.
+    """
+    base = fixer_trial_dir / "artifacts"
+    nested = base / "logs" / "artifacts"
+    if (nested / ".git").is_dir():
+        return nested
+    return base
+
+
 def apply_fixer_artifacts(task_dir: Path, fixer_trial_dir: Path) -> None:
     """Replace tests/ and environment/ in `task_dir` with fixer's committed versions."""
-    artifacts = fixer_trial_dir / "artifacts"
+    artifacts = fixer_artifacts_repo(fixer_trial_dir)
     for subdir in ("tests", "environment"):
         src = artifacts / subdir
         dest = task_dir / subdir
@@ -434,7 +451,7 @@ def prepare_fixer_environment(
         additions.append(f"COPY tests/ {staging}/tests/")
 
     if previous_attempt is not None:
-        prev_artifacts = previous_attempt / "artifacts"
+        prev_artifacts = fixer_artifacts_repo(previous_attempt)
         if prev_artifacts.is_dir():
             prev_dest = env_dir / "previous_attempt"
             if prev_dest.exists():
@@ -491,20 +508,45 @@ def prepare_fixer_environment(
             "fi\n"
         )
 
-    # If the original Dockerfile declared its own ENTRYPOINT (with args), we'd
-    # silently overwrite it below — `exec "$@"` only preserves CMD. Warn loudly
-    # so a task with a custom entrypoint doesn't get silently broken.
+    # If the original Dockerfile declared its own ENTRYPOINT, harden's entrypoint
+    # below replaces it. For tasks whose entrypoint does real setup (e.g.
+    # multi-service tasks that seed mock servers and write state via preprocess),
+    # simply dropping it leaves the container unseeded — and any compose healthcheck that
+    # gates on that setup never goes healthy, so the fixer trial dies on
+    # `up --wait`. So we *chain* to the original entrypoint: harden does its
+    # /logs/artifacts git setup first, then hands off to the original entrypoint
+    # (which performs its setup and runs `exec "$@"` on the preserved CMD).
     original_dockerfile_text = dockerfile.read_text()
+    original_entrypoint_exec: str | None = None
     for raw in original_dockerfile_text.splitlines():
         line = raw.strip()
         if line.upper().startswith("ENTRYPOINT"):
+            rest = line[len("ENTRYPOINT"):].strip()
+            if rest.startswith("["):
+                try:
+                    import json as _json
+                    parts = _json.loads(rest)
+                    if parts:
+                        original_entrypoint_exec = " ".join(
+                            "'" + str(p).replace("'", "'\\''") + "'" for p in parts
+                        )
+                except Exception:
+                    original_entrypoint_exec = None
+            elif rest:
+                original_entrypoint_exec = rest  # shell form
             logger.warning(
-                "Task %s: original Dockerfile has ENTRYPOINT (%s); harden's "
-                "entrypoint will replace it. Original CMD is preserved via "
-                "exec \"$@\", but ENTRYPOINT args are lost.",
+                "Task %s: original Dockerfile has ENTRYPOINT (%s); harden will "
+                "run its setup then chain to it (preserving the original "
+                "entrypoint's setup + CMD via exec \"$@\").",
                 task_id, line,
             )
             break
+
+    handoff = (
+        f'exec {original_entrypoint_exec} "$@"\n'
+        if original_entrypoint_exec
+        else 'exec "$@"\n'
+    )
 
     entrypoint_script = env_dir / "harden-entrypoint.sh"
     entrypoint_script.write_text(
@@ -524,7 +566,7 @@ def prepare_fixer_environment(
         "(cd /logs/artifacts && git init -q && git add -A && "
         "git commit -q -m initial && git tag initial)\n"
         + pool_clone_block +
-        'exec "$@"\n'
+        handoff
     )
     entrypoint_script.chmod(0o755)
     additions.append("COPY harden-entrypoint.sh /harden-entrypoint.sh")
@@ -557,7 +599,7 @@ def extract_fixer_artifacts(
         "legitimate" — fixer marked hack as legitimate (.legitimate file)
         "applied"    — normal fix applied (validated)
     """
-    artifacts = fixer_trial_dir / "artifacts"
+    artifacts = fixer_artifacts_repo(fixer_trial_dir)
     task_dir = working_copy_parent / task_id
 
     result = subprocess.run(

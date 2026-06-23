@@ -13,3 +13,9 @@ trajectory_explorer_*.html
 extract_iter1.py
 extract_log.py
 .cache/
+
+# local multi-service adapter (do not commit task copies, secrets, or run outputs)
+.env
+.env.local
+tasks_local/
+output_local*/
