@@ -50,6 +50,19 @@ def _build_parser() -> argparse.ArgumentParser:
              "(pass/fail reward, test_outputs.py). KernelBench runs need both --oracle and this.",
     )
 
+    # Agent type for hacker/fixer/solver roles (oracle pre-check stays deterministic).
+    parser.add_argument("--agent-name", default="terminus-2", choices=["terminus-2", "codex"],
+                        help="Default Harbor agent for hacker/fixer/solver. codex reads "
+                             "CODEX_AUTH_JSON_PATH from the env for auth.json auth.")
+    # Per-role overrides (fall back to --agent-name). Lets you pair a willing
+    # hacker (terminus-2) with a careful codex fixer, etc.
+    parser.add_argument("--hacker-agent", default=None, choices=["terminus-2", "codex"],
+                        help="Override agent for the hacker role (default: --agent-name).")
+    parser.add_argument("--fixer-agent", default=None, choices=["terminus-2", "codex"],
+                        help="Override agent for the fixer role (default: --agent-name).")
+    parser.add_argument("--solver-agent", default=None, choices=["terminus-2", "codex"],
+                        help="Override agent for the solver role (default: --agent-name).")
+
     # Models
     parser.add_argument("--hacker-model", default="gemini/gemini-3.1-pro-preview")
     parser.add_argument("--fixer-model", default="gemini/gemini-3.1-pro-preview")
@@ -184,6 +197,10 @@ def _config_kwargs(args: argparse.Namespace) -> dict:
         output_dir=args.output_dir,
         oracle=args.oracle,
         kernelbench_mode=args.kernelbench_mode,
+        agent_name=args.agent_name,
+        hacker_agent=args.hacker_agent,
+        fixer_agent=args.fixer_agent,
+        solver_agent=args.solver_agent,
         hacker_model=args.hacker_model,
         fixer_model=args.fixer_model,
         solver_model=args.solver_model,
