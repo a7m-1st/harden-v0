@@ -87,7 +87,17 @@ def _extract_reward(trial_result: TrialResult, kernelbench_mode: bool = False) -
                     key, value,
                 )
                 return 0.0
-    return rewards.get("reward", 0.0)
+        return rewards.get("reward", 0.0)
+    if "reward" in rewards:
+        return rewards["reward"]
+    # Harbor RewardKit multi-service tasks emit no scalar `reward`; the verifier
+    # writes per-criterion-group scores instead — e.g. `{"rules": 1.0, "judge": 0.91}`.
+    # The canonical reduction for such tasks is the mean of those group scores,
+    # which yields the oracle reward (e.g. 0.9545). Mirror it.
+    group_scores = [float(v) for v in rewards.values() if isinstance(v, (int, float))]
+    if group_scores:
+        return sum(group_scores) / len(group_scores)
+    return 0.0
 
 
 def _trial_duration_sec(trial_result: TrialResult) -> float | None:
